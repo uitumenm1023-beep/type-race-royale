@@ -161,6 +161,13 @@
   .typezone:not(.live) .typebox { opacity: .55; }
   .bigbtn { font-size: 18px; padding: 14px 34px; }
 
+  /* red warning light during the countdown (computers only) */
+  #alarm { position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: 0;
+    box-shadow: inset 0 0 160px 50px rgba(255, 28, 28, .8), inset 0 0 0 4px rgba(255, 40, 40, .9);
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(255, 0, 0, .3) 100%); }
+  #alarm.on { animation: alarm .5s steps(1) infinite; }
+  @keyframes alarm { 0% { opacity: 1; } 50% { opacity: 0; } }
+
   /* phones */
   @media (max-width: 600px) {
     .wrap { padding: 14px 12px 40px; }
@@ -222,6 +229,7 @@
 <div class="side-text left">Up to 30 racers · type to survive</div>
 <div class="side-text right">Type_Race_Royale</div>
 
+<div id="alarm"></div>
 <div class="wrap">
   <header>
     <div class="logo">-TYPE RACE</div>
@@ -465,7 +473,7 @@ paintMute();
 // ---------- views ----------
 let currentView = 'join';
 function showView(v) {
-  if (v !== currentView) sfx.whoosh();
+  if (v !== currentView) { sfx.whoosh(); $('alarm').classList.remove('on'); }
   currentView = v;
   $('joinView').classList.toggle('hidden', v !== 'join');
   $('joinRecords').classList.toggle('hidden', v !== 'join');
@@ -543,7 +551,7 @@ $('leaveBtn').onclick = async () => {
   sessionStorage.removeItem('trr_session');
   showJoin();
 };
-$('startBtn').onclick = async () => { const r = await api({ type: 'start', room, id: me }); if (!r.ok) $('hostNote').textContent = '> ' + r.error; };
+$('startBtn').onclick = () => hostStart();
 $('lobbyBtn').onclick = () => api({ type: 'lobby', room, id: me });
 $('precSel').onchange = () => api({ type: 'settings', room, id: me, precision: +$('precSel').value });
 $('limitSel').onchange = () => api({ type: 'settings', room, id: me, timeLimit: +$('limitSel').value });
@@ -600,6 +608,23 @@ function phaseSound(s) {
 }
 
 // The typing box is created once and never replaced, so a phone keyboard stays open between words.
+// Countdown effects: phones vibrate, computers flash a red warning light.
+const isComputer = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const buzz = p => { try { if (!isComputer && navigator.vibrate) navigator.vibrate(p); } catch {} };
+function countdownFx(step) {
+  if (step === 'start') { buzz(600); if (isComputer) $('alarm').classList.add('on'); }
+  else if (step === 'tick') buzz(150);
+  else if (step === 'go') { buzz([70, 60, 70]); $('alarm').classList.remove('on'); }
+  else $('alarm').classList.remove('on'); // 'stop'
+}
+
+// Tapping a button must not take focus away from the typing box, or the phone keyboard closes.
+const keepTypingFocus = e => {
+  if (e.target.closest('button') && document.activeElement && document.activeElement.classList.contains('typebox')) e.preventDefault();
+};
+document.addEventListener('pointerdown', keepTypingFocus);
+document.addEventListener('mousedown', keepTypingFocus);
+
 const PLACEHOLDER = { lobby: 'tap here to get ready', countdown: 'get ready…', typing: 'type here', results: 'wait for the next word…', finished: 'game over' };
 function setZone(zoneId, inputId, show, live, placeholder) {
   const zone = $(zoneId), inp = $(inputId);
@@ -631,6 +656,7 @@ function renderStage(s, meP) {
   const changed = key !== roundKey;
   const alive = meP && meP.alive;
   const isHost = s.hostId === me;
+  if (s.phase !== 'countdown' && s.phase !== 'typing') countdownFx('stop');
   // Players keep the box from the lobby through the whole game; spectators / eliminated players don't get one.
   const playing = s.phase === 'lobby' || s.phase === 'finished' || alive;
   setZone('typeZone', 'typeIn', playing, s.phase === 'typing' && alive && !submitted, PLACEHOLDER[s.phase]);
@@ -657,13 +683,15 @@ function renderStage(s, meP) {
     const draw = () => {
       const left = Math.max(1, Math.ceil((s.phaseEnds - now()) / 1000));
       if (stage.dataset.count === String(left)) return;
+      countdownFx(stage.dataset.count === '' && changed ? 'start' : 'tick');
       stage.dataset.count = left;
       sfx.count();
       stage.innerHTML = `<div class="tagline">// round ${String(s.round).padStart(2, '0')}${tie ? ' · <b>tie-breaker</b>' : ''}</div>
         <div class="count">${left}</div>
         <div class="sub">${alive ? 'get ready to type' : 'spectating this round'}</div>`;
     };
-    stage.dataset.count = ''; draw();
+    if (changed) stage.dataset.count = ''; // a re-render mid-countdown must not replay the start buzz/beep
+    draw();
     tickTimer = setInterval(draw, 50);
     return;
   }
@@ -672,7 +700,7 @@ function renderStage(s, meP) {
   if (s.phase === 'typing') {
     if (changed) {
       roundKey = key;
-      sfx.go();
+      sfx.go(); countdownFx('go');
       stage.innerHTML = `<div class="tagline">// round ${String(s.round).padStart(2, '0')} · type it</div>
         <div class="word" id="word"></div>
         ${alive ? '' : '<div class="sub">spectating · watch who finishes first</div>'}`;
@@ -772,7 +800,7 @@ const soloWire = k => { if (solo.wire !== k) { solo.wire = k; setWire($('soloWir
 const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
 
 $('soloBtn').onclick = () => { soloClear(); soloIdle(); showView('solo'); };
-$('soloQuitBtn').onclick = () => { soloClear(); solo.phase = 'idle'; $('soloIn').blur(); showView('join'); };
+$('soloQuitBtn').onclick = () => { soloClear(); countdownFx('stop'); solo.phase = 'idle'; $('soloIn').blur(); showView('join'); };
 $('soloStartBtn').onclick = startSolo;
 lockInput($('soloIn'));
 $('soloIn').addEventListener('input', e => {
@@ -819,6 +847,7 @@ function startSolo() {
   document.querySelector('#soloView .stagewrap').scrollIntoView({ block: 'start', behavior: 'smooth' });
   soloWire('room'); sfx.whoosh(); soloCells();
   [3, 2, 1].forEach((n, i) => soloLater(i * 1000, () => {
+    countdownFx(i === 0 ? 'start' : 'tick');
     sfx.count();
     $('soloStage').innerHTML = `<div class="tagline">// solo run</div><div class="count">${n}</div><div class="sub">get ready to type</div>`;
   }));
@@ -829,6 +858,7 @@ function soloWord() {
   solo.phase = 'typing';
   const w = solo.words[solo.idx];
   soloWire('floor'); sfx.go();
+  if (solo.idx === 0) countdownFx('go');
   $('soloStage').innerHTML = `<div class="tagline">// word ${String(solo.idx + 1).padStart(2, '0')} of ${SOLO_N}</div>
     <div class="word" id="soloWord"></div>`;
   paintWord('', w, 'soloWord');
@@ -876,8 +906,8 @@ function soloFinish() {
 
   const record = newRun || solo.newBestWord;
   soloWire('corridor');
-  setZone('soloZone', 'soloIn', false, false, '');
-  $('soloIn').blur();
+  // Leave the box (and the phone keyboard) up so "Again" starts straight away.
+  setZone('soloZone', 'soloIn', true, false, 'tap again ↑ to run it back');
   const rows = [
     ['Average', sec(avg), newRun ? '<span class="st winner">new record</span>' : prevRun ? `<small>record ${sec(prevRun.avg)}</small>` : ''],
     ['Fastest word', best != null ? sec(best) : '—', solo.newBestWord ? '<span class="st winner">new best</span>' : ''],
