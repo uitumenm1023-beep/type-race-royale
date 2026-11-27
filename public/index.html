@@ -159,7 +159,7 @@
   .typebox::placeholder { font-size: 14px; letter-spacing: 1px; }
   .typezone .timer { visibility: hidden; }
   .typezone.live .timer { visibility: visible; }
-  .typezone:not(.live) .typebox { opacity: .55; }
+  .typezone .typebox, .typezone .typebox:focus { border: 1.5px solid var(--lime); box-shadow: 0 0 18px rgba(215, 233, 75, .35), inset 0 0 12px rgba(215, 233, 75, .12); caret-color: var(--lime); }
   .bigbtn { font-size: 18px; padding: 14px 34px; }
 
   /* red warning light during the countdown (computers only) */
@@ -275,7 +275,7 @@
         <div class="stage">
           <div class="stagemain" id="soloStage"></div>
           <div class="typezone hidden" id="soloZone">
-            <input class="typebox" id="soloIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="_">
+            <input class="typebox" id="soloIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="">
             <div class="mytime" id="soloTime"></div>
             <div class="timer"><div id="soloBar"></div></div>
           </div>
@@ -309,7 +309,7 @@
         <div class="stage">
           <div class="stagemain" id="stage"></div>
           <div class="typezone hidden" id="typeZone">
-            <input class="typebox" id="typeIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="_">
+            <input class="typebox" id="typeIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="">
             <div class="mytime" id="myTime"></div>
             <div class="timer"><div id="bar"></div></div>
           </div>
@@ -419,7 +419,7 @@ function fmt(ms, prec) {
   const d = prec >= 100 ? 1 : 2;
   return (Math.floor(ms / prec) * prec / 1000).toFixed(d) + 's';
 }
-const stack = (text, cls = '') => `<div class="stack ${cls}"><span class="o">${text}</span><span class="s">${text}</span><span class="o">${text}</span></div>`;
+const stack = (text, cls = '') => `<div class="stack ${cls}"><span class="s">${text}</span></div>`;
 const randCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
 
 // ---------- sound (synthesized with Web Audio, no files) ----------
@@ -637,7 +637,7 @@ const keepTypingFocus = e => {
 document.addEventListener('pointerdown', keepTypingFocus);
 document.addEventListener('mousedown', keepTypingFocus);
 
-const PLACEHOLDER = { lobby: 'tap · ready', countdown: '…', typing: '', results: '…', finished: '' };
+const PLACEHOLDER = { lobby: '', countdown: '', typing: '', results: '', finished: '' };
 function setZone(zoneId, inputId, show, live, placeholder) {
   const zone = $(zoneId), inp = $(inputId);
   zone.classList.toggle('hidden', !show);
@@ -781,7 +781,7 @@ async function onType(e) {
     submitted = true;
     const ms = Math.round(performance.now() - wordShownAt);
     inp.value = '';
-    inp.placeholder = '✓';
+    inp.placeholder = '';
     sfx.done();
     $('myTime').textContent = `${(ms / 1000).toFixed(3)}s`;
     const r = await api({ type: 'submit', room, id: me, typed: w, ms });
@@ -844,7 +844,7 @@ function startSolo() {
   solo.times = []; solo.idx = 0; solo.newBestWord = false; solo.phase = 'countdown';
   $('soloStartBtn').disabled = true;
   // Show + focus the box right inside the tap, so the phone keyboard opens now and stays open all run.
-  setZone('soloZone', 'soloIn', true, false, '…');
+  setZone('soloZone', 'soloIn', true, false, '');
   $('soloTime').textContent = '';
   $('soloIn').focus();
   document.querySelector('#soloView .stagewrap').scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -880,7 +880,7 @@ function soloResult(ms) {
   soloClear();
   solo.phase = 'between';
   solo.times.push(ms);
-  const inp = $('soloIn'); inp.value = ''; inp.placeholder = '…';
+  const inp = $('soloIn'); inp.value = ''; inp.placeholder = '';
   if (ms != null) {
     sfx.done();
     const best = noteWordTime(ms, solo.words[solo.idx]);
