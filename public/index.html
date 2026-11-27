@@ -614,7 +614,13 @@ const iosTick = (() => {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none';
   box.append(inp, lab); document.body.appendChild(box);
-  return () => lab.click();
+  inp.tabIndex = -1;
+  return () => {
+    // Clicking the label moves focus to the hidden switch; put it straight back so the keyboard stays open.
+    const prev = document.activeElement;
+    lab.click();
+    if (prev && prev !== document.activeElement && prev.focus) prev.focus({ preventScroll: true });
+  };
 })();
 function buzz(p) {
   if (isComputer) return;
@@ -623,7 +629,8 @@ function buzz(p) {
     // iPhone: no vibrate API, so tap a hidden iOS switch which plays a short haptic. A "long" buzz = a few ticks.
     const ms = Array.isArray(p) ? 120 : p;
     const n = Math.max(1, Math.round(ms / 150));
-    for (let i = 0; i < n; i++) setTimeout(iosTick, i * 90);
+    iosTick();
+    for (let i = 1; i < n; i++) setTimeout(iosTick, i * 90);
   } catch {}
 }
 function countdownFx(step) {
@@ -661,6 +668,7 @@ const hostStartBtn = (label) => `<button class="box bigbtn" onclick="hostStart()
 async function hostStart() {
   // Focus first, inside the tap, so the host's phone keyboard opens too.
   $('typeIn').focus();
+  buzz(450); // tap = the one moment iPhones allow a haptic
   const r = await api({ type: 'start', room, id: me });
   if (!r.ok) $('hostNote').textContent = '> ' + r.error;
 }
@@ -787,7 +795,7 @@ async function onType(e) {
     const ms = Math.round(performance.now() - wordShownAt);
     inp.value = '';
     inp.placeholder = '';
-    sfx.done();
+    sfx.done(); buzz(40);
     $('myTime').textContent = `${(ms / 1000).toFixed(3)}s`;
     const r = await api({ type: 'submit', room, id: me, typed: w, ms });
     if (r.ok) { const best = noteWordTime(r.ms, w); $('myTime').innerHTML = `[ ${(r.ms / 1000).toFixed(3)}s ]${best ? ' <span class="flag">NEW BEST</span>' : ''}`; }
@@ -852,6 +860,7 @@ function startSolo() {
   setZone('soloZone', 'soloIn', true, false, '');
   $('soloTime').textContent = '';
   $('soloIn').focus();
+  buzz(450);
   document.querySelector('#soloView .stagewrap').scrollIntoView({ block: 'start', behavior: 'smooth' });
   soloWire('room'); sfx.whoosh(); soloCells();
   [3, 2, 1].forEach((n, i) => soloLater(i * 1000, () => {
@@ -887,7 +896,7 @@ function soloResult(ms) {
   solo.times.push(ms);
   const inp = $('soloIn'); inp.value = ''; inp.placeholder = '';
   if (ms != null) {
-    sfx.done();
+    sfx.done(); buzz(40);
     const best = noteWordTime(ms, solo.words[solo.idx]);
     if (best) solo.newBestWord = true;
     $('soloTime').innerHTML = `[ ${(ms / 1000).toFixed(3)}s ]${best ? ' <span class="flag">NEW BEST</span>' : ''}`;
