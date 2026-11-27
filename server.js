@@ -172,8 +172,8 @@ function endRound(room) {
 }
 
 function ensureHost(room) {
-  const host = room.players.get(room.hostId);
-  if (host && host.connected) return;
+  // Keep the host through short disconnects (phone app switch, refresh); hand it over only once they're dropped.
+  if (room.players.has(room.hostId)) return;
   const next = [...room.players.values()].find(p => p.connected);
   room.hostId = next ? next.id : null;
 }

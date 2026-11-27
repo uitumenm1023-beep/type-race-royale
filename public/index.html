@@ -152,6 +152,31 @@
   .timer { width: 100%; max-width: 440px; height: 3px; background: rgba(255,255,255,.12); }
   .timer > div { height: 100%; background: var(--lime); width: 100%; transform-origin: left; }
   .mytime { font-family: var(--mono); font-size: 22px; color: var(--lime); min-height: 28px; letter-spacing: 2px; }
+  .stagemain { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .typezone { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .typezone .typebox { width: 100%; }
+  .typebox::placeholder { font-size: 14px; letter-spacing: 1px; }
+  .typezone .timer { visibility: hidden; }
+  .typezone.live .timer { visibility: visible; }
+  .typezone:not(.live) .typebox { opacity: .55; }
+  .bigbtn { font-size: 18px; padding: 14px 34px; }
+
+  /* phones */
+  @media (max-width: 600px) {
+    .wrap { padding: 14px 12px 40px; }
+    header { margin-bottom: 12px; }
+    nav { gap: 14px; font-size: 12px; }
+    .panel { padding: 18px; border-radius: 14px; }
+    .stagewrap { min-height: 0; }
+    .stage { padding: 22px 14px; gap: 12px; }
+    .count { font-size: 104px; }
+    .typebox { font-size: 22px; padding: 10px; }
+    .grid, .sidecol { gap: 12px; }
+    .logo { white-space: nowrap; font-size: 15px; }
+    #navInfo { display: none; }
+    nav b { letter-spacing: 2px; }
+    td { padding: 8px 6px; }
+  }
   .sub { font-family: var(--mono); font-size: 12px; letter-spacing: 1px; color: var(--muted); }
   .sub b { color: var(--text); font-weight: 500; }
 
@@ -244,7 +269,14 @@
     <div style="display:flex; flex-direction:column; gap:18px; min-width:0">
       <div class="panel stagewrap">
         <svg class="wire" id="soloWire" preserveAspectRatio="none"></svg>
-        <div class="stage" id="soloStage"></div>
+        <div class="stage">
+          <div class="stagemain" id="soloStage"></div>
+          <div class="typezone hidden" id="soloZone">
+            <input class="typebox" id="soloIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="_">
+            <div class="mytime" id="soloTime"></div>
+            <div class="timer"><div id="soloBar"></div></div>
+          </div>
+        </div>
       </div>
       <div class="panel">
         <h2>Run <span class="count-label" id="soloCount"></span></h2>
@@ -272,7 +304,14 @@
     <div style="display:flex; flex-direction:column; gap:18px; min-width:0">
       <div class="panel stagewrap">
         <svg class="wire" id="stageWire" preserveAspectRatio="none"></svg>
-        <div class="stage" id="stage"></div>
+        <div class="stage">
+          <div class="stagemain" id="stage"></div>
+          <div class="typezone hidden" id="typeZone">
+            <input class="typebox" id="typeIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="_">
+            <div class="mytime" id="myTime"></div>
+            <div class="timer"><div id="bar"></div></div>
+          </div>
+        </div>
       </div>
       <div class="panel">
         <h2>Racers <span class="count-label" id="pCount"></span></h2>
@@ -434,6 +473,7 @@ function showView(v) {
   $('soloView').classList.toggle('hidden', v !== 'solo');
   $('hdrRoom').classList.toggle('hidden', v !== 'game');
   if (v === 'join') $('navInfo').textContent = 'racing by type';
+  if (v === 'solo') $('navInfo').textContent = 'solo';
   if (v !== 'game') renderRecords();
 }
 
@@ -559,25 +599,60 @@ function phaseSound(s) {
   } else if (s.phase !== 'typing') sfx.whoosh(); // typing plays its own "go"
 }
 
+// The typing box is created once and never replaced, so a phone keyboard stays open between words.
+const PLACEHOLDER = { lobby: 'tap here to get ready', countdown: 'get ready…', typing: 'type here', results: 'wait for the next word…', finished: 'game over' };
+function setZone(zoneId, inputId, show, live, placeholder) {
+  const zone = $(zoneId), inp = $(inputId);
+  zone.classList.toggle('hidden', !show);
+  zone.classList.toggle('live', !!live);
+  inp.placeholder = placeholder;
+  if (!live) { inp.value = ''; inp.classList.remove('wrong'); }
+}
+function runBar(barId, msLeft, total) {
+  const bar = $(barId);
+  bar.style.transition = 'none';
+  bar.style.transform = `scaleX(${Math.max(0, Math.min(1, msLeft / total))})`;
+  void bar.offsetWidth; // apply the reset before animating
+  bar.style.transition = `transform ${Math.max(0, msLeft)}ms linear`;
+  bar.style.transform = 'scaleX(0)';
+}
+const hostStartBtn = (label) => `<button class="box bigbtn" onclick="hostStart()">${label}</button>`;
+async function hostStart() {
+  // Focus first, inside the tap, so the host's phone keyboard opens too.
+  $('typeIn').focus();
+  const r = await api({ type: 'start', room, id: me });
+  if (!r.ok) $('hostNote').textContent = '> ' + r.error;
+}
+
 function renderStage(s, meP) {
   const stage = $('stage');
   clearInterval(tickTimer);
   const key = s.phase + ':' + s.round + ':' + (s.word || '');
   const changed = key !== roundKey;
   const alive = meP && meP.alive;
+  const isHost = s.hostId === me;
+  // Players keep the box from the lobby through the whole game; spectators / eliminated players don't get one.
+  const playing = s.phase === 'lobby' || s.phase === 'finished' || alive;
+  setZone('typeZone', 'typeIn', playing, s.phase === 'typing' && alive && !submitted, PLACEHOLDER[s.phase]);
+  if (s.phase === 'typing' && submitted) $('typeZone').classList.add('live'); // keep the timer bar after finishing
 
   if (s.phase === 'lobby') {
     roundKey = key;
     const host = s.players.find(p => p.id === s.hostId);
+    $('myTime').textContent = '';
     stage.innerHTML = `<div class="tagline">// lobby · ${String(s.players.length).padStart(2, '0')} racers connected</div>
       ${stack('Waiting', 'headline')}
-      <div class="sub">${s.hostId === me ? 'press <b>[ START ]</b> when everyone is in' : `waiting for <b>${esc(host ? host.name : 'host')}</b> to start`}</div>
-      <div class="sub">tie window: ${s.settings.precision / 1000}s</div>`;
+      ${isHost ? hostStartBtn('Start race') : `<div class="sub">waiting for <b>${esc(host ? host.name : 'host')}</b> to start</div>`}
+      <div class="sub">tap the box below so your keyboard is ready · tie window ${s.settings.precision / 1000}s</div>`;
     return;
   }
 
   if (s.phase === 'countdown') {
-    roundKey = key; submitted = false; myMs = null;
+    if (changed) {
+      roundKey = key; submitted = false; myMs = null; $('myTime').textContent = '';
+      setZone('typeZone', 'typeIn', playing, false, PLACEHOLDER.countdown);
+      document.querySelector('#gameView .stagewrap').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
     const tie = s.round > 1;
     const draw = () => {
       const left = Math.max(1, Math.ceil((s.phaseEnds - now()) / 1000));
@@ -598,21 +673,16 @@ function renderStage(s, meP) {
     if (changed) {
       roundKey = key;
       sfx.go();
-      const limit = s.settings.timeLimit * 1000;
       stage.innerHTML = `<div class="tagline">// round ${String(s.round).padStart(2, '0')} · type it</div>
         <div class="word" id="word"></div>
-        ${alive ? `<input class="typebox" id="typeIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="_">` : '<div class="sub">spectating · watch who finishes first</div>'}
-        <div class="mytime" id="myTime"></div>
-        <div class="timer"><div id="bar"></div></div>`;
+        ${alive ? '' : '<div class="sub">spectating · watch who finishes first</div>'}`;
       paintWord('');
-      const bar = $('bar');
-      bar.style.transition = 'none'; bar.style.transform = `scaleX(${Math.max(0, (s.phaseEnds - now()) / limit)})`;
-      requestAnimationFrame(() => { bar.style.transition = `transform ${Math.max(0, s.phaseEnds - now())}ms linear`; bar.style.transform = 'scaleX(0)'; });
       if (alive) {
+        $('myTime').textContent = '';
+        runBar('bar', s.phaseEnds - now(), s.settings.timeLimit * 1000);
         const inp = $('typeIn');
-        ['paste', 'drop', 'copy', 'cut', 'contextmenu'].forEach(ev => inp.addEventListener(ev, e => e.preventDefault()));
-        inp.addEventListener('input', onType);
-        inp.focus();
+        inp.value = '';
+        if (document.activeElement !== inp) inp.focus();
         requestAnimationFrame(() => { wordShownAt = performance.now(); });
       }
     }
@@ -636,8 +706,8 @@ function renderStage(s, meP) {
       <td style="text-align:right"><span class="st ${r.status}">${r.status}</span></td></tr>`).join('');
     const next = s.phase === 'results'
       ? `<div class="sub" id="nextIn"></div>`
-      : `<div class="sub">${s.hostId === me ? 'press <b>[ RACE AGAIN ]</b> for a new game' : 'waiting for the host to start the next game'}</div>`;
-    stage.innerHTML = `${head}<div class="resultsbox"><table>${rows}</table></div>${next}`;
+      : (isHost ? hostStartBtn('Race again') : `<div class="sub">waiting for the host to start the next game</div>`);
+    stage.innerHTML = `${head}${s.phase === 'finished' ? next : ''}<div class="resultsbox"><table>${rows}</table></div>${s.phase === 'results' ? next : ''}`;
     if (s.phase === 'results') {
       const t = () => { const el = $('nextIn'); if (el) el.textContent = `next round in ${Math.max(0, Math.ceil((s.phaseEnds - now()) / 1000))}…`; };
       t(); tickTimer = setInterval(t, 200);
@@ -669,12 +739,15 @@ function typeFeedback(e, w, wordId) {
 function lockInput(inp) { ['paste', 'drop', 'copy', 'cut', 'contextmenu'].forEach(ev => inp.addEventListener(ev, e => e.preventDefault())); }
 
 async function onType(e) {
-  if (submitted) return;
+  const inp = e.target, me_ = state && state.players.find(p => p.id === me);
+  // Outside a live word, just swallow keys (the box stays focused so the keyboard stays up).
+  if (!state || state.phase !== 'typing' || submitted || !(me_ && me_.alive)) { inp.value = ''; return; }
   const w = state.word;
   if (typeFeedback(e, w, 'word')) {
     submitted = true;
     const ms = Math.round(performance.now() - wordShownAt);
-    e.target.disabled = true;
+    inp.value = '';
+    inp.placeholder = 'done! wait for the others…';
     sfx.done();
     $('myTime').textContent = `${(ms / 1000).toFixed(3)}s`;
     const r = await api({ type: 'submit', room, id: me, typed: w, ms });
@@ -682,6 +755,8 @@ async function onType(e) {
     else $('myTime').textContent = '> ' + r.error;
   }
 }
+lockInput($('typeIn'));
+$('typeIn').addEventListener('input', onType);
 
 // ---------- solo mode ----------
 const SOLO_WORDS = {
@@ -697,8 +772,14 @@ const soloWire = k => { if (solo.wire !== k) { solo.wire = k; setWire($('soloWir
 const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
 
 $('soloBtn').onclick = () => { soloClear(); soloIdle(); showView('solo'); };
-$('soloQuitBtn').onclick = () => { soloClear(); solo.phase = 'idle'; showView('join'); };
+$('soloQuitBtn').onclick = () => { soloClear(); solo.phase = 'idle'; $('soloIn').blur(); showView('join'); };
 $('soloStartBtn').onclick = startSolo;
+lockInput($('soloIn'));
+$('soloIn').addEventListener('input', e => {
+  // Between words the box stays focused (keyboard stays up) but ignores keys.
+  if (solo.phase !== 'typing') { e.target.value = ''; return; }
+  if (typeFeedback(e, solo.words[solo.idx], 'soloWord')) soloResult(Math.round(performance.now() - wordShownAt));
+});
 
 function soloCells() {
   $('soloCount').textContent = `${String(Math.min(solo.idx + (solo.phase === 'typing' ? 1 : 0), SOLO_N)).padStart(2, '0')}/${SOLO_N}`;
@@ -711,14 +792,17 @@ function soloCells() {
   }).join('');
 }
 
+const soloStartBtn = label => `<button class="box bigbtn" onclick="startSolo()">${label}</button>`;
+
 function soloIdle() {
   solo.phase = 'idle'; solo.idx = 0; solo.times = []; solo.words = [];
   soloWire('room');
+  setZone('soloZone', 'soloIn', false, false, '');
   $('soloStartBtn').disabled = false; $('soloStartBtn').textContent = 'Start';
   $('soloStage').innerHTML = `<div class="tagline">// solo · practice</div>
     ${stack('Solo run', 'headline')}
     <div class="sub">10 words, getting harder · beat your records</div>
-    <div class="sub">press <b>[ START ]</b></div>`;
+    ${soloStartBtn('Start')}`;
   soloCells();
 }
 
@@ -728,6 +812,11 @@ function startSolo() {
   solo.words = [...pick('easy', 3), ...pick('medium', 4), ...pick('hard', 3)];
   solo.times = []; solo.idx = 0; solo.newBestWord = false; solo.phase = 'countdown';
   $('soloStartBtn').disabled = true;
+  // Show + focus the box right inside the tap, so the phone keyboard opens now and stays open all run.
+  setZone('soloZone', 'soloIn', true, false, 'get ready…');
+  $('soloTime').textContent = '';
+  $('soloIn').focus();
+  document.querySelector('#soloView .stagewrap').scrollIntoView({ block: 'start', behavior: 'smooth' });
   soloWire('room'); sfx.whoosh(); soloCells();
   [3, 2, 1].forEach((n, i) => soloLater(i * 1000, () => {
     sfx.count();
@@ -741,19 +830,14 @@ function soloWord() {
   const w = solo.words[solo.idx];
   soloWire('floor'); sfx.go();
   $('soloStage').innerHTML = `<div class="tagline">// word ${String(solo.idx + 1).padStart(2, '0')} of ${SOLO_N}</div>
-    <div class="word" id="soloWord"></div>
-    <input class="typebox" id="soloIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="_">
-    <div class="mytime" id="soloTime"></div>
-    <div class="timer"><div id="soloBar"></div></div>`;
+    <div class="word" id="soloWord"></div>`;
   paintWord('', w, 'soloWord');
-  const bar = $('soloBar');
-  requestAnimationFrame(() => { bar.style.transition = `transform ${SOLO_LIMIT}ms linear`; bar.style.transform = 'scaleX(0)'; });
+  setZone('soloZone', 'soloIn', true, true, 'type here');
   const inp = $('soloIn');
-  lockInput(inp);
-  inp.addEventListener('input', e => {
-    if (solo.phase === 'typing' && typeFeedback(e, w, 'soloWord')) soloResult(Math.round(performance.now() - wordShownAt));
-  });
-  inp.focus();
+  inp.value = ''; inp.classList.remove('wrong');
+  $('soloTime').textContent = '';
+  runBar('soloBar', SOLO_LIMIT, SOLO_LIMIT);
+  if (document.activeElement !== inp) inp.focus();
   requestAnimationFrame(() => { wordShownAt = performance.now(); });
   soloLater(SOLO_LIMIT, () => soloResult(null));
   soloCells();
@@ -764,7 +848,7 @@ function soloResult(ms) {
   soloClear();
   solo.phase = 'between';
   solo.times.push(ms);
-  const inp = $('soloIn'); if (inp) inp.disabled = true;
+  const inp = $('soloIn'); inp.value = ''; inp.placeholder = 'next word…';
   if (ms != null) {
     sfx.done();
     const best = noteWordTime(ms, solo.words[solo.idx]);
@@ -792,6 +876,8 @@ function soloFinish() {
 
   const record = newRun || solo.newBestWord;
   soloWire('corridor');
+  setZone('soloZone', 'soloIn', false, false, '');
+  $('soloIn').blur();
   const rows = [
     ['Average', sec(avg), newRun ? '<span class="st winner">new record</span>' : prevRun ? `<small>record ${sec(prevRun.avg)}</small>` : ''],
     ['Fastest word', best != null ? sec(best) : '—', solo.newBestWord ? '<span class="st winner">new best</span>' : ''],
@@ -800,8 +886,8 @@ function soloFinish() {
   const stage = $('soloStage');
   stage.innerHTML = `<div class="tagline">// run complete</div>
     ${stack(record ? 'New record' : 'Run done', 'headline' + (record ? ' lime' : ''))}
-    <div class="resultsbox"><table>${rows}</table></div>
-    <div class="sub">press <b>[ AGAIN ]</b> to run it back</div>`;
+    ${soloStartBtn('Again')}
+    <div class="resultsbox"><table>${rows}</table></div>`;
   if (record) { sfx.win(); bits(stage); } else { sfx.whoosh(); sfx.done(); }
   $('soloStartBtn').disabled = false; $('soloStartBtn').textContent = 'Again';
   soloCells(); renderRecords();
