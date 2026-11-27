@@ -155,7 +155,10 @@
   .mytime { font-family: var(--mono); font-size: 22px; color: var(--lime); min-height: 28px; letter-spacing: 2px; }
   .stagemain { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 16px; }
   .typezone { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .typezone { position: relative; }
   .typezone .typebox { width: 100%; }
+  /* not typing: box is invisible but stays focused, so a phone keyboard stays open */
+  .typezone.idle .typebox { position: absolute; left: 50%; top: 0; width: 1px !important; height: 1px; padding: 0; border: 0 !important; box-shadow: none !important; opacity: 0; pointer-events: none; }
   .typebox::placeholder { font-size: 14px; letter-spacing: 1px; }
   .typezone .timer { visibility: hidden; }
   .typezone.live .timer { visibility: visible; }
@@ -603,7 +606,7 @@ function phaseSound(s) {
 
 // The typing box is created once and never replaced, so a phone keyboard stays open between words.
 // Countdown effects: phones vibrate, computers flash a red warning light.
-const isComputer = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const isComputer = !matchMedia('(any-pointer: coarse)').matches && navigator.maxTouchPoints === 0;
 const iosTick = (() => {
   const id = 'hapticSwitch';
   const inp = document.createElement('input'); inp.type = 'checkbox'; inp.id = id; inp.setAttribute('switch', '');
@@ -642,6 +645,7 @@ function setZone(zoneId, inputId, show, live, placeholder) {
   const zone = $(zoneId), inp = $(inputId);
   zone.classList.toggle('hidden', !show);
   zone.classList.toggle('live', !!live);
+  zone.classList.toggle('idle', !live);
   inp.placeholder = placeholder;
   if (!live) { inp.value = ''; inp.classList.remove('wrong'); }
 }
@@ -746,6 +750,7 @@ function renderStage(s, meP) {
       const t = () => { const el = $('nextIn'); if (el) el.textContent = `next · ${Math.max(0, Math.ceil((s.phaseEnds - now()) / 1000))}`; };
       t(); tickTimer = setInterval(t, 200);
     }
+    if (s.phase === 'finished') $('myTime').textContent = '';
     if (s.phase === 'finished' && changed) bits(stage);
   }
 }
@@ -910,6 +915,7 @@ function soloFinish() {
   soloWire('corridor');
   // Leave the box (and the phone keyboard) up so "Again" starts straight away.
   setZone('soloZone', 'soloIn', true, false, '');
+  $('soloTime').textContent = '';
   const rows = [
     ['Average', sec(avg), newRun ? '<span class="st winner">new record</span>' : prevRun ? `<small>record ${sec(prevRun.avg)}</small>` : ''],
     ['Best', best != null ? sec(best) : '—', solo.newBestWord ? '<span class="st winner">new best</span>' : ''],
